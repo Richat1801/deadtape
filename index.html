@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DeadTape — Backtest Solana strategies on the living and the dead</title>
+<meta name="description" content="A Solana DEX strategy backtester with no survivorship bias. Test trading rules on real pool history from CoinGecko — including tokens that have since died, like LIBRA.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1e4b'/%3E%3Crect x='14' y='26' width='7' height='14' rx='2' fill='%230bb07b'/%3E%3Crect x='25' y='18' width='7' height='24' rx='2' fill='%230bb07b'/%3E%3Crect x='36' y='30' width='7' height='10' rx='2' fill='%23f59e0b'/%3E%3Crect x='47' y='36' width='7' height='6' rx='2' fill='%23e5484d'/%3E%3C/svg%3E">
+<style>
+  :root{
+    --ink:#0a1230; --ink2:#3c4767; --muted:#6b7694;
+    --bg:#eef1f8; --card:#ffffff; --line:#e2e7f2;
+    --emerald:#0bb07b; --emerald-d:#07855c; --teal:#0891b2;
+    --amber:#f59e0b; --red:#e5484d;
+    --navy:#0b1e4b; --navy2:#060a1a;
+    --shadow:0 18px 40px -18px rgba(10,25,70,.28), 0 4px 14px -6px rgba(10,25,70,.12);
+    --radius:18px;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html{scroll-behavior:smooth;}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif; background:var(--bg); color:var(--ink); -webkit-font-smoothing:antialiased;}
+  .wrap{max-width:1080px; margin:0 auto; padding:0 20px;}
+
+  /* ---------- HERO ---------- */
+  .hero{position:relative; overflow:hidden; color:#fff;
+    background:linear-gradient(130deg,var(--navy2) 0%,var(--navy) 52%,#083b4c 100%);}
+  .hero::before{content:""; position:absolute; inset:0;
+    background:
+      radial-gradient(560px 300px at 88% -40px, rgba(11,176,123,.38), transparent 62%),
+      radial-gradient(480px 260px at 6% 115%, rgba(8,145,178,.30), transparent 60%),
+      linear-gradient(rgba(255,255,255,.045) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,.045) 1px, transparent 1px);
+    background-size:auto,auto,44px 44px,44px 44px;}
+  .hero-inner{position:relative; padding:44px 0 92px;}
+  .brand{display:flex; align-items:center; gap:14px;}
+  .logo{width:52px; height:52px; border-radius:15px; flex:none;
+    background:linear-gradient(145deg, rgba(255,255,255,.16), rgba(255,255,255,.05));
+    border:1px solid rgba(255,255,255,.25); display:flex; align-items:flex-end; justify-content:center; gap:3.5px; padding-bottom:13px;
+    box-shadow:0 10px 24px -10px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.25);}
+  .logo i{display:block; width:6px; border-radius:2px;}
+  .logo i:nth-child(1){height:13px; background:var(--emerald);}
+  .logo i:nth-child(2){height:21px; background:var(--emerald);}
+  .logo i:nth-child(3){height:9px; background:var(--amber);}
+  .logo i:nth-child(4){height:5px; background:var(--red);}
+  .brand h1{font-size:40px; font-weight:800; letter-spacing:-.5px; line-height:1;}
+  .brand h1 .tape{background:linear-gradient(90deg,#2fe6a8,#39c2d7); -webkit-background-clip:text; background-clip:text; color:transparent;}
+  .brand .sub{color:#a9bce8; font-size:13px; margin-top:5px; letter-spacing:.14em; text-transform:uppercase; font-weight:600;}
+  .hero p.lede{margin-top:22px; font-size:19px; line-height:1.5; max-width:640px; color:#dbe4ff;}
+  .hero p.lede b{color:#fff;}
+  .hero p.lede .dead{color:#ffb648; font-weight:700;}
+  .chips{display:flex; flex-wrap:wrap; gap:8px; margin-top:20px;}
+  .chip{font-size:12.5px; font-weight:600; color:#cfe0ff; background:rgba(255,255,255,.08);
+    border:1px solid rgba(255,255,255,.16); padding:6px 12px; border-radius:999px; backdrop-filter:blur(4px);}
+  .chip b{color:#fff;}
+
+  /* ---------- CONTROL CARD ---------- */
+  .panel{position:relative; margin-top:-64px; background:var(--card); border-radius:var(--radius);
+    box-shadow:var(--shadow); border:1px solid rgba(226,231,242,.9); padding:24px; z-index:3;}
+  .panel h2{font-size:13px; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); font-weight:700; margin-bottom:12px; display:flex; align-items:center; gap:10px;}
+  .panel h2::after{content:""; flex:1; height:2px; border-radius:2px; background:linear-gradient(90deg,var(--emerald),transparent);}
+  .panel section{margin-bottom:22px;}
+  .panel section:last-child{margin-bottom:0;}
+
+  .tokens{display:flex; flex-wrap:wrap; gap:9px;}
+  .tok{appearance:none; border:1.5px solid var(--line); background:#fbfcfe; color:var(--ink);
+    font:inherit; font-weight:700; font-size:14.5px; padding:10px 16px; border-radius:12px; cursor:pointer;
+    display:flex; align-items:center; gap:8px; transition:.15s;}
+  .tok small{font-weight:600; color:var(--muted); font-size:12px;}
+  .tok:hover{border-color:#c3cee6; transform:translateY(-1px);}
+  .tok.on{border-color:var(--emerald); background:linear-gradient(180deg,#e9fbf3,#d9f7e9); color:#065f42; box-shadow:0 6px 16px -8px rgba(11,176,123,.55);}
+  .tok.dead.on{border-color:var(--amber); background:linear-gradient(180deg,#fff6e0,#ffedbe); color:#7a4a00; box-shadow:0 6px 16px -8px rgba(245,158,11,.6);}
+  .tok .dot{width:8px; height:8px; border-radius:50%; background:var(--emerald); flex:none;}
+  .tok.dead .dot{background:var(--red);}
+  .mintrow{display:flex; gap:9px; margin-top:11px;}
+  .mintrow input{flex:1; min-width:0; font:inherit; font-size:14px; padding:11px 14px; border:1.5px solid var(--line); border-radius:12px; background:#fbfcfe; color:var(--ink);}
+  .mintrow input:focus{outline:none; border-color:var(--emerald); box-shadow:0 0 0 3px rgba(11,176,123,.18); background:#fff;}
+
+  .seg{display:inline-flex; background:#eef1f8; border-radius:12px; padding:4px; gap:4px;}
+  .seg button{appearance:none; border:0; background:transparent; font:inherit; font-weight:700; font-size:13.5px; color:var(--ink2);
+    padding:8px 16px; border-radius:9px; cursor:pointer;}
+  .seg button.on{background:#fff; color:var(--ink); box-shadow:0 2px 8px rgba(10,25,70,.14);}
+
+  .strats{display:grid; grid-template-columns:repeat(3,1fr); gap:10px;}
+  .strat{border:1.5px solid var(--line); border-radius:14px; padding:14px; cursor:pointer; background:#fbfcfe; transition:.15s;}
+  .strat:hover{border-color:#c3cee6;}
+  .strat.on{border-color:var(--emerald); background:linear-gradient(180deg,#eefcf5,#e2f8ec); box-shadow:0 8px 18px -10px rgba(11,176,123,.5);}
+  .strat h3{font-size:15px; font-weight:800; margin-bottom:4px;}
+  .strat p{font-size:12.5px; color:var(--ink2); line-height:1.45;}
+  .params{display:flex; flex-wrap:wrap; gap:14px; margin-top:13px;}
+  .param{flex:1; min-width:130px;}
+  .param label{display:flex; justify-content:space-between; font-size:12.5px; font-weight:700; color:var(--ink2); margin-bottom:6px;}
+  .param label output{color:var(--emerald-d); font-weight:800;}
+  .param input[type=range]{width:100%; accent-color:var(--emerald);}
+  .costs{display:flex; flex-wrap:wrap; gap:14px;}
+  .runrow{display:flex; align-items:center; gap:14px; flex-wrap:wrap;}
+  .run{appearance:none; border:0; cursor:pointer; font:inherit; font-weight:800; font-size:16px; color:#fff;
+    background:linear-gradient(135deg,var(--emerald),#0891b2); padding:14px 30px; border-radius:13px;
+    box-shadow:0 12px 24px -10px rgba(8,145,178,.65); transition:.15s;}
+  .run:hover{transform:translateY(-1px); box-shadow:0 16px 28px -10px rgba(8,145,178,.7);}
+  .run:disabled{opacity:.55; transform:none; cursor:wait;}
+  .status{font-size:13.5px; color:var(--muted); font-weight:600;}
+  .status.err{color:var(--red);}
+  details.keybox{margin-top:4px;}
+  details.keybox summary{cursor:pointer; font-size:13px; font-weight:700; color:var(--ink2);}
+  details.keybox .krow{display:flex; gap:9px; margin-top:9px;}
+  details.keybox input{flex:1; min-width:0; font:inherit; font-size:13.5px; padding:10px 13px; border:1.5px solid var(--line); border-radius:11px;}
+  details.keybox button{font:inherit; font-weight:700; font-size:13.5px; padding:10px 16px; border-radius:11px; border:1.5px solid var(--line); background:#fbfcfe; cursor:pointer;}
+  details.keybox p{font-size:12px; color:var(--muted); margin-top:7px; line-height:1.5;}
+
+  /* ---------- RESULTS ---------- */
+  .results{margin-top:26px; display:none;}
+  .results.show{display:block;}
+  .bias{display:none; border-radius:var(--radius); padding:18px 20px; margin-bottom:18px;
+    background:linear-gradient(120deg,#fff7e6,#ffedb8); border:1px solid #f3d489; box-shadow:var(--shadow);}
+  .bias.show{display:block;}
+  .bias h3{font-size:16px; font-weight:800; color:#7a4a00; margin-bottom:5px;}
+  .bias p{font-size:14px; line-height:1.55; color:#6b4e12;}
+  .bias p b{color:#593d00;}
+  .tokenhead{display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; margin:6px 2px 14px;}
+  .tokenhead h2{font-size:24px; font-weight:800; letter-spacing:-.3px;}
+  .tokenhead span{color:var(--muted); font-size:13.5px; font-weight:600;}
+  .kpis{display:grid; grid-template-columns:repeat(3,1fr); gap:12px;}
+  .kpi{background:var(--card); border:1px solid var(--line); border-radius:15px; padding:16px 18px; box-shadow:0 8px 20px -14px rgba(10,25,70,.25);}
+  .kpi .lab{font-size:11.5px; font-weight:700; letter-spacing:.09em; text-transform:uppercase; color:var(--muted); margin-bottom:6px;}
+  .kpi .val{font-size:26px; font-weight:800; letter-spacing:-.4px;}
+  .kpi .sub{font-size:12.5px; color:var(--ink2); margin-top:3px; font-weight:600;}
+  .pos{color:var(--emerald-d);} .neg{color:var(--red);}
+  .kpi.hero-kpi{background:linear-gradient(140deg,#0b1e4b,#083b4c); border-color:#0b1e4b; color:#fff;}
+  .kpi.hero-kpi .lab{color:#9db4e8;} .kpi.hero-kpi .sub{color:#c3d2f5;}
+  .kpi.hero-kpi .val.pos{color:#2fe6a8;} .kpi.hero-kpi .val.neg{color:#ff8f94;}
+
+  .chartcard{margin-top:14px; background:var(--card); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); padding:20px;}
+  .chartcard h3{font-size:15px; font-weight:800; margin-bottom:2px;}
+  .chartcard .csub{font-size:12.5px; color:var(--muted); font-weight:600; margin-bottom:10px;}
+  .legend{display:flex; gap:16px; flex-wrap:wrap; font-size:12.5px; font-weight:700; color:var(--ink2); margin-bottom:8px;}
+  .legend i{display:inline-block; width:18px; height:4px; border-radius:2px; vertical-align:middle; margin-right:6px;}
+  .chartbox{position:relative;}
+  canvas.chart{width:100%; display:block; cursor:crosshair;}
+  .tip{position:absolute; pointer-events:none; background:rgba(8,14,36,.94); color:#eaf0ff; border-radius:10px;
+    padding:8px 11px; font-size:12px; line-height:1.55; font-weight:600; opacity:0; transition:opacity .12s; white-space:nowrap; z-index:5;
+    box-shadow:0 10px 22px -8px rgba(0,0,0,.5);}
+  .tip b{color:#fff;} .tip .g{color:#2fe6a8;} .tip .a{color:#ffb648;}
+  .assump{margin-top:12px; font-size:13px; color:var(--ink2); background:#f4f7fd; border:1px dashed #c9d4ec; border-radius:11px; padding:10px 13px; line-height:1.55;}
+  .assump b{color:var(--ink);}
+
+  .logcard{margin-top:14px; background:var(--card); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); padding:20px;}
+  .logcard h3{font-size:15px; font-weight:800; margin-bottom:10px;}
+  .logscroll{max-height:300px; overflow:auto; border:1px solid var(--line); border-radius:11px;}
+  table{width:100%; border-collapse:collapse; font-size:13px;}
+  th{position:sticky; top:0; background:#f2f5fb; text-align:left; padding:9px 12px; font-size:11.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); font-weight:700;}
+  td{padding:8px 12px; border-top:1px solid var(--line); font-weight:600; color:var(--ink2); white-space:nowrap;}
+  td:first-child{color:var(--ink); font-weight:700;}
+  .tag{display:inline-block; padding:2px 9px; border-radius:999px; font-size:11px; font-weight:800;}
+  .tag.buy{background:#dcf7ea; color:#065f42;} .tag.sell{background:#ffe3e4; color:#9c1c22;} .tag.end{background:#e7ebf5; color:var(--ink2);}
+
+  /* skeleton */
+  .skel{display:none; margin-top:26px;}
+  .skel.show{display:block;}
+  .skel .bar{border-radius:15px; background:linear-gradient(100deg,#e3e8f4 40%,#f2f5fb 50%,#e3e8f4 60%); background-size:200% 100%; animation:sh 1.2s infinite;}
+  @keyframes sh{to{background-position:-200% 0;}}
+  .skel .grid{display:grid; grid-template-columns:repeat(3,1fr); gap:12px;}
+  .skel .bar{height:96px;} .skel .big{height:320px; margin-top:14px;}
+
+  /* ---------- EXPLAINER + FOOTER ---------- */
+  .explain{margin-top:26px; display:grid; grid-template-columns:repeat(3,1fr); gap:12px;}
+  .xcard{background:var(--card); border:1px solid var(--line); border-radius:15px; padding:18px; box-shadow:0 8px 20px -14px rgba(10,25,70,.25);}
+  .xcard h3{font-size:14.5px; font-weight:800; margin-bottom:6px;}
+  .xcard p{font-size:13px; line-height:1.6; color:var(--ink2);}
+  footer{margin-top:34px; color:#c6d3f2; background:linear-gradient(130deg,var(--navy2),var(--navy) 55%,#083b4c);}
+  footer .fin{padding:30px 0 36px;}
+  footer h4{color:#fff; font-size:16px; font-weight:800; margin-bottom:8px;}
+  footer p{font-size:13px; line-height:1.65; max-width:760px;}
+  footer .cols{display:grid; grid-template-columns:1.2fr 1fr; gap:26px;}
+  footer a{color:#2fe6a8; text-decoration:none; font-weight:700;}
+  footer .fine{margin-top:20px; padding-top:16px; border-top:1px solid rgba(255,255,255,.14); font-size:12px; color:#8fa3d4;}
+
+  @media (max-width:760px){
+    .brand h1{font-size:32px;} .logo{width:44px; height:44px;}
+    .hero-inner{padding:34px 0 84px;} .hero p.lede{font-size:16.5px;}
+    .strats{grid-template-columns:1fr;} .kpis{grid-template-columns:repeat(2,1fr);}
+    .skel .grid{grid-template-columns:repeat(2,1fr);}
+    .explain{grid-template-columns:1fr;} footer .cols{grid-template-columns:1fr;}
+    .panel{padding:18px;}
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap hero-inner">
+    <div class="brand">
+      <div class="logo"><i></i><i></i><i></i><i></i></div>
+      <div>
+        <h1>Dead<span class="tape">Tape</span></h1>
+        <div class="sub">Solana DEX Backtester</div>
+      </div>
+    </div>
+    <p class="lede">Every backtester looks brilliant on tokens that survived. DeadTape tests your strategy on <b>real Solana pool history — including the tokens that <span class="dead">died</span></b>. No survivorship bias. No cherry-picked charts. Just the tape, all of it.</p>
+    <div class="chips">
+      <span class="chip">Data · <b>CoinGecko / GeckoTerminal</b></span>
+      <span class="chip">Fees &amp; slippage · <b>charged on every trade</b></span>
+      <span class="chip">Execution · <b>next-candle open, no look-ahead</b></span>
+      <span class="chip">Mode · <b>paper only — no wallet, no real trades</b></span>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="panel">
+    <section>
+      <h2>1 · Pick a token — the dead are on the list</h2>
+      <div class="tokens" id="tokens">
+        <button class="tok on" data-mint="DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" data-sym="BONK"><span class="dot"></span>BONK <small>survivor</small></button>
+        <button class="tok" data-mint="JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN" data-sym="JUP"><span class="dot"></span>JUP <small>survivor</small></button>
+        <button class="tok" data-mint="EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm" data-sym="WIF"><span class="dot"></span>WIF <small>survivor</small></button>
+        <button class="tok dead" data-mint="Bo9jh3wsmcC2AjakLWzNmKJ3SgtZmXEcSaW7L2FAvUsU" data-sym="LIBRA"><span class="dot"></span>LIBRA <small>☠ dead — rugged Feb 2025</small></button>
+      </div>
+      <div class="mintrow">
+        <input id="mint" type="text" placeholder="…or paste any Solana mint address" spellcheck="false" autocomplete="off">
+      </div>
+    </section>
+
+    <section>
+      <h2>2 · Timeframe</h2>
+      <div class="seg" id="tfseg">
+        <button data-tf="day" class="on">Daily candles</button>
+        <button data-tf="hour4">4-hour candles</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>3 · Strategy</h2>
+      <div class="strats" id="strats">
+        <div class="strat on" data-strat="ema">
+          <h3>EMA Crossover</h3>
+          <p>Buy when the fast EMA crosses above the slow EMA; sell when it crosses back. The classic trend filter.</p>
+        </div>
+        <div class="strat" data-strat="dip">
+          <h3>Dip Recovery</h3>
+          <p>Buy when price plunges below its EMA and starts turning up; bank the bounce at a target, bail if the dip keeps dipping.</p>
+        </div>
+        <div class="strat" data-strat="mom">
+          <h3>Momentum</h3>
+          <p>Ride strength: buy when the lookback return clears the threshold, exit when momentum rolls over below zero.</p>
+        </div>
+      </div>
+      <div class="params" id="params"></div>
+    </section>
+
+    <section>
+      <h2>4 · Costs — shown next to every result</h2>
+      <div class="costs params">
+        <div class="param"><label>Pool fee / side <output id="feeOut">0.25%</output></label><input type="range" id="fee" min="0" max="1" step="0.05" value="0.25"></div>
+        <div class="param"><label>Slippage / side <output id="slipOut">0.50%</output></label><input type="range" id="slip" min="0" max="2" step="0.1" value="0.5"></div>
+        <div class="param"><label>Paper capital <output id="capOut">$10,000</output></label><input type="range" id="cap" min="1000" max="100000" step="1000" value="10000"></div>
+      </div>
+    </section>
+
+    <section>
+      <div class="runrow">
+        <button class="run" id="run">Run the tape →</button>
+        <span class="status" id="status">Loading BONK history…</span>
+      </div>
+      <details class="keybox">
+        <summary>Optional: use your own CoinGecko API key (deeper history, higher limits)</summary>
+        <div class="krow"><input id="apikey" type="text" placeholder="Paste your CoinGecko Demo/Analyst key" spellcheck="false" autocomplete="off"><button id="savekey">Save key</button></div>
+        <p>Stored only in this browser (localStorage). With a key, requests route through CoinGecko's keyed onchain API. Without one, DeadTape uses the free public GeckoTerminal API — history depth and rate limits are lower.</p>
+      </details>
+    </section>
+  </div>
+
+  <div class="skel" id="skel"><div class="grid"><div class="bar"></div><div class="bar"></div><div class="bar"></div></div><div class="bar big"></div></div>
+
+  <div class="results" id="results">
+    <div class="bias" id="bias">
+      <h3>☠ This token died. That's the point.</h3>
+      <p id="biasText"></p>
+    </div>
+    <div class="tokenhead"><h2 id="rTitle">—</h2><span id="rMeta">—</span></div>
+    <div class="kpis">
+      <div class="kpi hero-kpi"><div class="lab">Strategy return</div><div class="val" id="kStrat">—</div><div class="sub" id="kStratSub">—</div></div>
+      <div class="kpi"><div class="lab">Buy &amp; hold return</div><div class="val" id="kBH">—</div><div class="sub" id="kBHSub">—</div></div>
+      <div class="kpi"><div class="lab">Max drawdown</div><div class="val neg" id="kDD">—</div><div class="sub" id="kDDSub">—</div></div>
+      <div class="kpi"><div class="lab">Closed trades</div><div class="val" id="kTrades">—</div><div class="sub" id="kTradesSub">—</div></div>
+      <div class="kpi"><div class="lab">Win rate</div><div class="val" id="kWin">—</div><div class="sub" id="kWinSub">—</div></div>
+      <div class="kpi"><div class="lab">Time in market</div><div class="val" id="kExp">—</div><div class="sub" id="kExpSub">—</div></div>
+    </div>
+
+    <div class="chartcard">
+      <h3>Equity curve — strategy vs buy &amp; hold</h3>
+      <div class="csub" id="chartSub">—</div>
+      <div class="legend"><span><i style="background:linear-gradient(90deg,#0bb07b,#0891b2)"></i>Strategy</span><span><i style="background:#f59e0b"></i>Buy &amp; hold</span><span><i style="background:#0bb07b; width:9px; height:9px; border-radius:50%"></i>Buy</span><span><i style="background:#e5484d; width:9px; height:9px; border-radius:50%"></i>Sell</span></div>
+      <div class="chartbox"><canvas class="chart" id="chart"></canvas><div class="tip" id="tip"></div></div>
+      <div class="assump" id="assump"></div>
+    </div>
+
+    <div class="logcard">
+      <h3>Trade log</h3>
+      <div class="logscroll"><table><thead><tr><th>Date</th><th>Action</th><th>Price</th><th>Value</th><th>Trade P&amp;L</th></tr></thead><tbody id="logbody"></tbody></table></div>
+    </div>
+  </div>
+
+  <div class="explain">
+    <div class="xcard"><h3>What is survivorship bias?</h3><p>Most backtests only use tokens that are still alive and trading today — because dead tokens quietly vanish from datasets. Rules that "worked" on survivors often blew up on the thousands of tokens that went to zero. DeadTape keeps the dead in the dataset: CoinGecko still serves their pool history, so you can watch a strategy die honestly.</p></div>
+    <div class="xcard"><h3>How the numbers are computed</h3><p>Signals are decided on a candle's close and executed at the <b>next</b> candle's open — no look-ahead. Every fill is charged the pool fee plus your slippage assumption, on both sides. Equity is marked to market at every close; drawdown is the worst peak-to-trough fall of that curve. An open position at the end of the data is closed at the final close and flagged in the log.</p></div>
+    <div class="xcard"><h3>What this is not</h3><p>Not financial advice, not a trading bot, and not a promise. Past pool history — especially memecoin history — is a story about risk, not a forecast. DeadTape never connects a wallet and never places a trade. Verify any number yourself in the open-source code.</p></div>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap fin">
+    <div class="cols">
+      <div>
+        <h4>DeadTape</h4>
+        <p>A Solana DEX strategy backtester built for the CoinGecko Long Tail hackathon (Trading &amp; Financial Markets track). Market data by <a href="https://www.coingecko.com" target="_blank" rel="noopener">CoinGecko</a> via the GeckoTerminal onchain API; tokens and pools are Solana onchain data. Built with vanilla HTML/CSS/JS — no frameworks, no tracking, no wallet.</p>
+      </div>
+      <div>
+        <h4>Methodology in one breath</h4>
+        <p>Pick the token's deepest Solana pool, pull its real OHLCV history, run the rule candle by candle with fees and slippage charged on every fill, and report strategy vs buy &amp; hold — drawdown and all. Dead tokens stay in. Full source and README on GitHub.</p>
+      </div>
+    </div>
+    <div class="fine">DeadTape is an educational paper-trading simulator. Nothing here is financial advice. Historical backtest results do not predict future returns — especially on tokens that went to zero.</div>
+  </div>
+</footer>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const GT_FREE = "https://api.geckoterminal.com/api/v2";
+const GT_KEYED = "https://api.coingecko.com/api/v3/onchain";
+const cache = new Map();
+
+function apiKey(){ try{ return localStorage.getItem("deadtape_cg_key") || ""; }catch(e){ return ""; } }
+function gtBase(){ return apiKey() ? GT_KEYED : GT_FREE; }
+
+async function gtGet(path){
+  const url = gtBase() + path;
+  const hit = cache.get(url);
+  if (hit && Date.now() - hit.at < 60000) return hit.data;
+  const waits = [1200, 3000, 6000];
+  let lastErr = null;
+  for (let attempt = 0; attempt <= waits.length; attempt++){
+    try{
+      const opts = { headers: { "accept": "application/json" } };
+      const k = apiKey();
+      if (k) opts.headers["x-cg-demo-api-key"] = k;
+      const res = await fetch(url, opts);
+      if (res.status === 404) { const e = new Error("notfound"); e.code = 404; throw e; }
+      if (res.status === 429 || res.status >= 500) { const e = new Error("ratelimit"); e.code = res.status; throw e; }
+      if (!res.ok) { const e = new Error("http " + res.status); e.code = res.status; throw e; }
+      const data = await res.json();
+      cache.set(url, { at: Date.now(), data });
+      return data;
+    }catch(err){
+      if (err.code === 404) throw err;
+      lastErr = err;
+      if (attempt < waits.length) await new Promise(r => setTimeout(r, waits[attempt]));
+    }
+  }
+  throw lastErr || new Error("network");
+}
+
+/* ---------------- data ---------------- */
+async function fetchPools(mint){
+  const d = await gtGet("/networks/solana/tokens/" + mint + "/pools?page=1");
+  const pools = (d.data || []).map(p => ({
+    addr: p.attributes.address,
+    name: p.attributes.name,
+    liq: parseFloat(p.attributes.reserve_in_usd || 0),
+    created: p.attributes.pool_created_at ? Date.parse(p.attributes.pool_created_at) / 1000 : null
+  })).filter(p => p.addr).sort((a,b) => b.liq - a.liq);
+  let name = "", sym = "";
+  (d.included || []).forEach(t => {
+    if (t.type === "token" && t.attributes.address === mint){ name = t.attributes.name || ""; sym = t.attributes.symbol || ""; }
+  });
+  return { pools, name, sym };
+}
+
+async function fetchOHLCV(pool, tf){
+  const seg = tf === "day" ? "day?aggregate=1" : "hour?aggregate=4";
+  const maxPages = tf === "day" ? 4 : 2;
+  const byTs = new Map();
+  let before = null, prevOldest = Infinity;
+  for (let page = 0; page < maxPages; page++){
+    let path = "/networks/solana/pools/" + pool.addr + "/ohlcv/" + seg + "&limit=1000";
+    if (before) path += "&before_timestamp=" + Math.floor(before);
+    const d = await gtGet(path);
+    const list = (d.data && d.data.attributes && d.data.attributes.ohlcv_list) || [];
+    if (!list.length) break;
+    let oldest = Infinity;
+    list.forEach(c => { byTs.set(c[0], c); if (c[0] < oldest) oldest = c[0]; });
+    if (oldest >= prevOldest) break;
+    prevOldest = oldest; before = oldest;
+    if (pool.created && oldest <= pool.created + 86400) break;
+    if (list.length < 30) break;
+  }
+  return [...byTs.values()]
+    .map(c => ({ t: c[0], o: +c[1], h: +c[2], l: +c[3], c: +c[4], v: +c[5] }))
+    .filter(c => c.c > 0 && c.o > 0)
+    .sort((a,b) => a.t - b.t);
+}
+
+async function loadSeries(mint, tf){
+  const { pools, name, sym } = await fetchPools(mint);
+  if (!pools.length) { const e = new Error("notfound"); e.code = 404; throw e; }
+  let best = null;
+  for (const pool of pools.slice(0, 3)){
+    const candles = await fetchOHLCV(pool, tf);
+    const gapDays = (pool.created && candles.length) ? (candles[0].t - pool.created) / 86400 : 0;
+    const cand = { pool, candles, gapDays };
+    if (!best) best = cand;
+    else {
+      const better = (cand.candles.length >= 30 && best.gapDays > 60 && cand.gapDays < best.gapDays) || cand.candles.length > best.candles.length * 1.6;
+      if (better) best = cand;
+    }
+    if (candles.length >= 30 && gapDays <= 60) { best = cand; break; }
+  }
+  return { ...best, name, sym };
+}
+
+/* ---------------- strategies ---------------- */
+function emaSeries(vals, n){
+  const out = new Array(vals.length).fill(null);
+  if (vals.length < n) return out;
+  const k = 2 / (n + 1);
+  let e = vals.slice(0, n).reduce((a,b) => a + b, 0) / n;
+  out[n - 1] = e;
+  for (let i = n; i < vals.length; i++){ e = vals[i] * k + e * (1 - k); out[i] = e; }
+  return out;
+}
+const STRATEGIES = {
+  ema: {
+    params: [
+      { id: "fast", label: "Fast EMA", min: 2, max: 30, step: 1, val: 9 },
+      { id: "slow", label: "Slow EMA", min: 5, max: 60, step: 1, val: 21 }
+    ],
+    signals(c, p){
+      const closes = c.map(x => x.c);
+      const f = emaSeries(closes, p.fast), s = emaSeries(closes, p.slow);
+      return closes.map((_, i) => (f[i] != null && s[i] != null && f[i] > s[i]) ? 1 : 0);
+    }
+  },
+  dip: {
+    params: [
+      { id: "dip", label: "Dip below EMA", min: 2, max: 25, step: 0.5, val: 8, unit: "%" },
+      { id: "target", label: "Take profit", min: 2, max: 40, step: 1, val: 12, unit: "%" }
+    ],
+    signals(c, p){
+      const closes = c.map(x => x.c);
+      const e = emaSeries(closes, 20);
+      const out = new Array(closes.length).fill(0);
+      let inPos = false, entry = 0;
+      for (let i = 1; i < closes.length; i++){
+        if (e[i] == null) continue;
+        if (!inPos){
+          if (closes[i] <= e[i] * (1 - p.dip / 100) && closes[i] > closes[i - 1]){ inPos = true; entry = closes[i]; out[i] = 1; }
+        } else {
+          out[i] = 1;
+          if (closes[i] >= entry * (1 + p.target / 100) || closes[i] <= e[i] * (1 - p.dip / 100)){ inPos = false; out[i] = 0; }
+        }
+      }
+      return out;
+    }
+  },
+  mom: {
+    params: [
+      { id: "look", label: "Lookback candles", min: 3, max: 40, step: 1, val: 14 },
+      { id: "thr", label: "Entry threshold", min: 0, max: 20, step: 0.5, val: 0, unit: "%" }
+    ],
+    signals(c, p){
+      const closes = c.map(x => x.c);
+      const out = new Array(closes.length).fill(0);
+      let cur = 0;
+      for (let i = 0; i < closes.length; i++){
+        if (i >= p.look){
+          const roc = (closes[i] / closes[i - p.look] - 1) * 100;
+          if (roc > p.thr) cur = 1; else if (roc < 0) cur = 0;
+        }
+        out[i] = cur;
+      }
+      return out;
+    }
+  }
+};
+
+/* ---------------- engine ---------------- */
+function maxDD(eq){
+  let peak = -Infinity, dd = 0;
+  eq.forEach(v => { if (v > peak) peak = v; if (peak > 0) dd = Math.min(dd, v / peak - 1); });
+  return dd;
+}
+function backtest(candles, signals, feePct, slipPct, cap){
+  const fee = feePct / 100, slip = slipPct / 100;
+  let cash = cap, units = 0, inPos = false, entryCash = 0, entryPrice = 0;
+  const eq = [], trades = [];
+  let wins = 0, closed = 0, inBars = 0;
+  // buy & hold twin
+  let bhUnits = 0;
+  {
+    const px = candles[0].o * (1 + slip);
+    bhUnits = (cap - cap * fee) / px;
+  }
+  const bh = candles.map(cd => bhUnits * cd.c);
+  for (let i = 0; i < candles.length; i++){
+    if (i > 0){
+      const want = signals[i - 1];
+      if (want === 1 && !inPos){
+        const px = candles[i].o * (1 + slip);
+        entryCash = cash; entryPrice = px;
+        units = (cash - cash * fee) / px; cash = 0; inPos = true;
+        trades.push({ i, side: "BUY", price: px, value: entryCash, pnl: null });
+      } else if (want === 0 && inPos){
+        const px = candles[i].o * (1 - slip);
+        const gross = units * px;
+        cash = gross - gross * fee;
+        const pnl = cash - entryCash;
+        closed++; if (pnl > 0) wins++;
+        trades.push({ i, side: "SELL", price: px, value: cash, pnl });
+        units = 0; inPos = false;
+      }
+    }
+    if (inPos) inBars++;
+    eq.push(cash + units * candles[i].c);
+  }
+  if (inPos){
+    const px = candles[candles.length - 1].c * (1 - slip);
+    const gross = units * px;
+    cash = gross - gross * fee;
+    const pnl = cash - entryCash;
+    closed++; if (pnl > 0) wins++;
+    trades.push({ i: candles.length - 1, side: "END", price: px, value: cash, pnl });
+    eq[eq.length - 1] = cash;
+  }
+  return { eq, bh, trades, closed, wins,
+    stratRet: eq[eq.length - 1] / cap - 1, bhRet: bh[bh.length - 1] / cap - 1,
+    dd: maxDD(eq), bhDD: maxDD(bh), exposure: inBars / candles.length, final: eq[eq.length - 1] };
+}
+
+/* ---------------- formatting ---------------- */
+const fmtUSD = v => "$" + v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+const fmtPct = v => (v >= 0 ? "+" : "") + (v * 100).toFixed(1) + "%";
+function fmtPrice(p){
+  if (p >= 100) return "$" + p.toFixed(2);
+  if (p >= 1) return "$" + p.toFixed(3);
+  if (p >= 0.01) return "$" + p.toFixed(4);
+  return "$" + p.toPrecision(3);
+}
+function fmtDate(ts, tf){
+  const d = new Date(ts * 1000);
+  const s = d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  return tf === "day" ? s : s + " " + String(d.getUTCHours()).padStart(2, "0") + ":00";
+}
+
+/* ---------------- chart ---------------- */
+let chartState = null;
+function drawChart(hover){
+  const cv = $("#chart"); if (!chartState) return;
+  const { eq, bh, candles, trades, tf } = chartState;
+  const W = cv.clientWidth, H = Math.max(240, Math.min(360, W * 0.42));
+  const dpr = window.devicePixelRatio || 1;
+  if (cv.width !== W * dpr){ cv.width = W * dpr; cv.height = H * dpr; cv.style.height = H + "px"; }
+  const ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const padL = 6, padR = 6, padT = 12, padB = 24;
+  const iw = W - padL - padR, ih = H - padT - padB;
+  let mn = Infinity, mx = -Infinity;
+  eq.concat(bh).forEach(v => { if (v < mn) mn = v; if (v > mx) mx = v; });
+  const span = (mx - mn) || 1; mn -= span * 0.06; mx += span * 0.06;
+  const X = i => padL + (i / (eq.length - 1)) * iw;
+  const Y = v => padT + (1 - (v - mn) / (mx - mn)) * ih;
+  // gridlines + y labels
+  ctx.font = "11px -apple-system, sans-serif"; ctx.fillStyle = "#8a94b0"; ctx.strokeStyle = "#e6ebf5"; ctx.lineWidth = 1;
+  for (let g = 0; g <= 3; g++){
+    const v = mn + (mx - mn) * g / 3, y = Y(v);
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+    ctx.fillText(fmtUSD(v), padL + 2, y - 4);
+  }
+  // x labels
+  ctx.fillStyle = "#8a94b0";
+  [0, Math.floor((eq.length - 1) / 2), eq.length - 1].forEach(i => {
+    const label = fmtDate(candles[i].t, tf);
+    const w = ctx.measureText(label).width;
+    ctx.fillText(label, Math.min(Math.max(X(i) - w / 2, 0), W - w), H - 6);
+  });
+  const line = (series, color, width) => {
+    ctx.beginPath();
+    series.forEach((v, i) => { const x = X(i), y = Y(v); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineJoin = "round"; ctx.stroke();
+  };
+  // strategy gradient fill
+  const grad = ctx.createLinearGradient(0, padT, 0, H - padB);
+  grad.addColorStop(0, "rgba(11,176,123,.30)"); grad.addColorStop(1, "rgba(8,145,178,.02)");
+  ctx.beginPath();
+  eq.forEach((v, i) => { const x = X(i), y = Y(v); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+  ctx.lineTo(X(eq.length - 1), H - padB); ctx.lineTo(X(0), H - padB); ctx.closePath();
+  ctx.fillStyle = grad; ctx.fill();
+  line(bh, "#f59e0b", 1.6);
+  line(eq, "#0a9d6e", 2.4);
+  // trade markers
+  trades.forEach(tr => {
+    const x = X(tr.i), y = Y(eq[tr.i]);
+    ctx.beginPath(); ctx.arc(x, y, 4.2, 0, Math.PI * 2);
+    ctx.fillStyle = tr.side === "BUY" ? "#0bb07b" : (tr.side === "SELL" ? "#e5484d" : "#64748b");
+    ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.6; ctx.stroke();
+  });
+  // crosshair
+  if (hover != null && hover >= 0 && hover < eq.length){
+    const x = X(hover);
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, H - padB);
+    ctx.strokeStyle = "rgba(10,18,48,.35)"; ctx.setLineDash([4, 4]); ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]);
+    [[eq, "#0a9d6e"], [bh, "#d97706"]].forEach(([s, col]) => {
+      ctx.beginPath(); ctx.arc(x, Y(s[hover]), 4.6, 0, Math.PI * 2);
+      ctx.fillStyle = col; ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.8; ctx.stroke();
+    });
+  }
+}
+function bindChart(){
+  const cv = $("#chart"), tip = $("#tip");
+  const move = clientX => {
+    if (!chartState) return;
+    const r = cv.getBoundingClientRect();
+    const padL = 6, iw = r.width - 12;
+    let i = Math.round(((clientX - r.left - padL) / iw) * (chartState.eq.length - 1));
+    i = Math.max(0, Math.min(chartState.eq.length - 1, i));
+    drawChart(i);
+    const cd = chartState.candles[i];
+    tip.innerHTML = "<b>" + fmtDate(cd.t, chartState.tf) + "</b><br>Strategy <span class='g'>" + fmtUSD(chartState.eq[i]) + "</span><br>Buy &amp; hold <span class='a'>" + fmtUSD(chartState.bh[i]) + "</span><br>Price " + fmtPrice(cd.c);
+    tip.style.opacity = 1;
+    const x = (i / (chartState.eq.length - 1)) * r.width;
+    tip.style.left = Math.min(Math.max(x + 12, 4), r.width - tip.offsetWidth - 4) + "px";
+    tip.style.top = "8px";
+  };
+  cv.addEventListener("mousemove", e => move(e.clientX));
+  cv.addEventListener("touchmove", e => { move(e.touches[0].clientX); }, { passive: true });
+  const leave = () => { tip.style.opacity = 0; drawChart(null); };
+  cv.addEventListener("mouseleave", leave); cv.addEventListener("touchend", leave);
+  window.addEventListener("resize", () => drawChart(null));
+}
+
+/* ---------------- UI ---------------- */
+const state = { mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", sym: "BONK", tf: "day", strat: "ema", params: {} };
+function renderParams(){
+  const box = $("#params"); box.innerHTML = "";
+  state.params = {};
+  STRATEGIES[state.strat].params.forEach(p => {
+    state.params[p.id] = p.val;
+    const div = document.createElement("div"); div.className = "param";
+    div.innerHTML = "<label>" + p.label + " <output>" + p.val + (p.unit || "") + "</output></label>";
+    const inp = document.createElement("input");
+    inp.type = "range"; inp.min = p.min; inp.max = p.max; inp.step = p.step; inp.value = p.val;
+    inp.addEventListener("input", () => { state.params[p.id] = parseFloat(inp.value); div.querySelector("output").textContent = inp.value + (p.unit || ""); });
+    div.appendChild(inp); box.appendChild(div);
+  });
+}
+function setStatus(msg, isErr){ const s = $("#status"); s.textContent = msg; s.className = "status" + (isErr ? " err" : ""); }
+
+async function run(){
+  const custom = $("#mint").value.trim();
+  const mint = custom || state.mint;
+  if (custom && !/^[1-9A-HJ-NP-Za-km-z]{32,48}$/.test(custom)){ setStatus("That doesn't look like a Solana mint address.", true); return; }
+  const btn = $("#run"); btn.disabled = true;
+  $("#results").classList.remove("show"); $("#skel").classList.add("show");
+  try{
+    setStatus("Finding the deepest Solana pool…");
+    const fee = parseFloat($("#fee").value), slip = parseFloat($("#slip").value), cap = parseFloat($("#cap").value);
+    const { pool, candles, name, sym } = await loadSeries(mint, state.tf);
+    if (candles.length < 30) throw new Error("thin");
+    setStatus("Running " + candles.length + " candles through the strategy…");
+    const signals = STRATEGIES[state.strat].signals(candles, state.params);
+    const r = backtest(candles, signals, fee, slip, cap);
+    const symbol = sym || state.sym || "TOKEN";
+    const peak = Math.max(...candles.map(c => c.h));
+    const peakC = candles.reduce((a, c) => c.h > a.h ? c : a, candles[0]);
+    const last = candles[candles.length - 1].c;
+    const dead = last <= peak * 0.1;
+    $("#bias").classList.toggle("show", dead);
+    if (dead){
+      $("#biasText").innerHTML = "<b>" + symbol + "</b> peaked at <b>" + fmtPrice(peak) + "</b> on " + fmtDate(peakC.t, "day") + " and now trades at <b>" + fmtPrice(last) + "</b> — down <b>" + Math.abs((last / peak - 1) * 100).toFixed(0) + "%</b>." +
+        (symbol === "LIBRA" ? " LIBRA was promoted by Argentina's president in Feb 2025 and insiders pulled ~$107M of liquidity within hours; ~99% of its traders lost money." : "") +
+        " Most backtesters quietly drop tokens like this from their data — which is exactly how useless strategies get to look brilliant. Here, the corpse stays on the table.";
+    }
+    $("#rTitle").textContent = (name || symbol) + " · " + ({ ema: "EMA Crossover", dip: "Dip Recovery", mom: "Momentum" })[state.strat];
+    $("#rMeta").textContent = candles.length + " " + (state.tf === "day" ? "daily" : "4-hour") + " candles · " + fmtDate(candles[0].t, state.tf) + " → " + fmtDate(candles[candles.length - 1].t, state.tf) + " · pool " + pool.name;
+    const setK = (id, v, cls) => { const el = $(id); el.textContent = v; el.className = "val " + (cls || ""); };
+    setK("#kStrat", fmtPct(r.stratRet), r.stratRet >= 0 ? "pos" : "neg");
+    $("#kStratSub").textContent = fmtUSD(cap) + " → " + fmtUSD(r.final);
+    setK("#kBH", fmtPct(r.bhRet), r.bhRet >= 0 ? "pos" : "neg");
+    $("#kBHSub").textContent = "same window, same costs, no trading";
+    setK("#kDD", fmtPct(r.dd), "neg");
+    $("#kDDSub").textContent = "buy & hold drawdown " + fmtPct(r.bhDD);
+    setK("#kTrades", String(r.closed), "");
+    $("#kTradesSub").textContent = r.trades.length + " fills incl. fees & slippage";
+    setK("#kWin", r.closed ? Math.round(r.wins / r.closed * 100) + "%" : "—", "");
+    $("#kWinSub").textContent = r.closed ? r.wins + " of " + r.closed + " round trips in profit" : "no completed round trips";
+    setK("#kExp", Math.round(r.exposure * 100) + "%", "");
+    $("#kExpSub").textContent = "of candles holding a position";
+    $("#chartSub").textContent = "Starting paper capital " + fmtUSD(cap) + " · hover or drag to inspect any point";
+    $("#assump").innerHTML = "<b>Cost assumptions:</b> " + fee.toFixed(2) + "% pool fee + " + slip.toFixed(2) + "% slippage on <b>every</b> buy and sell · signals decided on candle close, filled at next candle open (no look-ahead) · data: CoinGecko GeckoTerminal, " + pool.name + " pool (" + pool.addr.slice(0, 6) + "…" + pool.addr.slice(-4) + ") on Solana.";
+    $("#logbody").innerHTML = r.trades.map(tr => {
+      const cd = candles[tr.i];
+      const tag = tr.side === "BUY" ? "<span class='tag buy'>BUY</span>" : tr.side === "SELL" ? "<span class='tag sell'>SELL</span>" : "<span class='tag end'>CLOSE · END OF DATA</span>";
+      const pnl = tr.pnl == null ? "—" : "<span class='" + (tr.pnl >= 0 ? "pos" : "neg") + "'>" + (tr.pnl >= 0 ? "+" : "−") + fmtUSD(Math.abs(tr.pnl)).slice(0) + "</span>";
+      return "<tr><td>" + fmtDate(cd.t, state.tf) + "</td><td>" + tag + "</td><td>" + fmtPrice(tr.price) + "</td><td>" + fmtUSD(tr.value) + "</td><td>" + pnl + "</td></tr>";
+    }).join("") || "<tr><td colspan='5'>No trades — the strategy never fired in this window.</td></tr>";
+    chartState = { eq: r.eq, bh: r.bh, candles, trades: r.trades, tf: state.tf };
+    $("#skel").classList.remove("show"); $("#results").classList.add("show");
+    drawChart(null);
+    setStatus("Done — " + symbol + ", " + candles.length + " candles.");
+    $("#results").scrollIntoView({ behavior: "smooth", block: "start" });
+  }catch(err){
+    $("#skel").classList.remove("show");
+    if (err.code === 404) setStatus("Token or pool not found on Solana via CoinGecko. Check the mint address.", true);
+    else if (err.message === "thin") setStatus("This pool's history is too thin to backtest (under 30 usable candles). Try another token or timeframe.", true);
+    else setStatus("CoinGecko's free data limit is busy right now — it's a shared per-minute limit. Wait ~30 seconds and run again, or add your own API key below.", true);
+  }finally{ btn.disabled = false; }
+}
+
+/* wiring */
+document.querySelectorAll("#tokens .tok").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll("#tokens .tok").forEach(x => x.classList.remove("on"));
+  b.classList.add("on"); state.mint = b.dataset.mint; state.sym = b.dataset.sym; $("#mint").value = ""; run();
+}));
+document.querySelectorAll("#tfseg button").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll("#tfseg button").forEach(x => x.classList.remove("on"));
+  b.classList.add("on"); state.tf = b.dataset.tf; run();
+}));
+document.querySelectorAll("#strats .strat").forEach(el => el.addEventListener("click", () => {
+  document.querySelectorAll("#strats .strat").forEach(x => x.classList.remove("on"));
+  el.classList.add("on"); state.strat = el.dataset.strat; renderParams(); run();
+}));
+[["#fee", "#feeOut", v => v + "%"], ["#slip", "#slipOut", v => v + "%"], ["#cap", "#capOut", v => "$" + Number(v).toLocaleString("en-US")]].forEach(([inp, out, f]) => {
+  $(inp).addEventListener("input", () => { $(out).textContent = f(parseFloat($(inp).value).toFixed(2).replace(/\.?0+$/, "")); });
+});
+$("#run").addEventListener("click", run);
+$("#savekey").addEventListener("click", () => {
+  const v = $("#apikey").value.trim();
+  try{ if (v) localStorage.setItem("deadtape_cg_key", v); else localStorage.removeItem("deadtape_cg_key"); }catch(e){}
+  cache.clear(); setStatus(v ? "Key saved — this browser will use the keyed CoinGecko API." : "Key cleared.");
+});
+if (apiKey()) $("#apikey").value = apiKey();
+renderParams();
+bindChart();
+run();
+</script>
+</body>
+</html>
