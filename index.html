@@ -119,7 +119,10 @@
   .tokenhead{display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; margin:6px 2px 14px;}
   .tokenhead h2{font-size:24px; font-weight:800; letter-spacing:-.3px;}
   .tokenhead span{color:var(--muted); font-size:13.5px; font-weight:600;}
-  .kpis{display:grid; grid-template-columns:repeat(3,1fr); gap:12px;}
+  .kpis{display:grid; grid-template-columns:repeat(4,1fr); gap:12px;}
+  .verdict{margin:0 2px 14px; padding:12px 16px; border-radius:12px; background:rgba(11,176,123,.08); border:1px solid rgba(11,176,123,.3); font-weight:700; font-size:15px; color:var(--ink);}
+  .sharebtn{appearance:none; cursor:pointer; font:inherit; font-weight:700; font-size:13px; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:999px; padding:7px 14px; margin-left:auto;}
+  .sharebtn:hover{border-color:#0bb07b;}
   .kpi{background:var(--card); border:1px solid var(--line); border-radius:15px; padding:16px 18px; box-shadow:0 8px 20px -14px rgba(10,25,70,.25);}
   .kpi .lab{font-size:11.5px; font-weight:700; letter-spacing:.09em; text-transform:uppercase; color:var(--muted); margin-bottom:6px;}
   .kpi .val{font-size:26px; font-weight:800; letter-spacing:-.4px;}
@@ -276,7 +279,8 @@
       <h3>☠ This token died. That's the point.</h3>
       <p id="biasText"></p>
     </div>
-    <div class="tokenhead"><h2 id="rTitle">—</h2><span id="rMeta">—</span></div>
+    <div class="tokenhead"><h2 id="rTitle">—</h2><span id="rMeta">—</span><button class="sharebtn" id="shareBtn" type="button">Copy backtest link</button></div>
+    <div class="verdict" id="rVerdict">—</div>
     <div class="kpis">
       <div class="kpi hero-kpi"><div class="lab">Strategy return</div><div class="val" id="kStrat">—</div><div class="sub" id="kStratSub">—</div></div>
       <div class="kpi"><div class="lab">Buy &amp; hold return</div><div class="val" id="kBH">—</div><div class="sub" id="kBHSub">—</div></div>
@@ -284,6 +288,8 @@
       <div class="kpi"><div class="lab">Closed trades</div><div class="val" id="kTrades">—</div><div class="sub" id="kTradesSub">—</div></div>
       <div class="kpi"><div class="lab">Win rate</div><div class="val" id="kWin">—</div><div class="sub" id="kWinSub">—</div></div>
       <div class="kpi"><div class="lab">Time in market</div><div class="val" id="kExp">—</div><div class="sub" id="kExpSub">—</div></div>
+      <div class="kpi"><div class="lab">Profit factor</div><div class="val" id="kPF">—</div><div class="sub" id="kPFSub">—</div></div>
+      <div class="kpi"><div class="lab">Average win / loss</div><div class="val" id="kAvg">—</div><div class="sub" id="kAvgSub">—</div></div>
     </div>
 
     <div class="chartcard">
@@ -493,7 +499,7 @@ function backtest(candles, signals, feePct, slipPct, cap){
   const fee = feePct / 100, slip = slipPct / 100;
   let cash = cap, units = 0, inPos = false, entryCash = 0, entryPrice = 0;
   const eq = [], trades = [];
-  let wins = 0, closed = 0, inBars = 0;
+  let wins = 0, closed = 0, inBars = 0, grossP = 0, grossL = 0;
   // buy & hold twin
   let bhUnits = 0;
   {
@@ -514,7 +520,7 @@ function backtest(candles, signals, feePct, slipPct, cap){
         const gross = units * px;
         cash = gross - gross * fee;
         const pnl = cash - entryCash;
-        closed++; if (pnl > 0) wins++;
+        closed++; if (pnl > 0){ wins++; grossP += pnl; } else grossL += -pnl;
         trades.push({ i, side: "SELL", price: px, value: cash, pnl });
         units = 0; inPos = false;
       }
@@ -527,13 +533,16 @@ function backtest(candles, signals, feePct, slipPct, cap){
     const gross = units * px;
     cash = gross - gross * fee;
     const pnl = cash - entryCash;
-    closed++; if (pnl > 0) wins++;
+    closed++; if (pnl > 0){ wins++; grossP += pnl; } else grossL += -pnl;
     trades.push({ i: candles.length - 1, side: "END", price: px, value: cash, pnl });
     eq[eq.length - 1] = cash;
   }
+  const losses = closed - wins;
   return { eq, bh, trades, closed, wins,
     stratRet: eq[eq.length - 1] / cap - 1, bhRet: bh[bh.length - 1] / cap - 1,
-    dd: maxDD(eq), bhDD: maxDD(bh), exposure: inBars / candles.length, final: eq[eq.length - 1] };
+    dd: maxDD(eq), bhDD: maxDD(bh), exposure: inBars / candles.length, final: eq[eq.length - 1],
+    pf: grossL > 0 ? grossP / grossL : (grossP > 0 ? Infinity : null),
+    avgWin: wins ? grossP / wins : null, avgLoss: losses ? grossL / losses : null };
 }
 
 /* ---------------- formatting ---------------- */
@@ -637,6 +646,54 @@ function bindChart(){
   window.addEventListener("resize", () => drawChart(null));
 }
 
+function verdictWords(r){
+  if (!r.closed) return "In plain words: the strategy never traded in this window — it sat the whole thing out.";
+  const s = r.stratRet, b = r.bhRet;
+  if (s >= 0 && s >= b) return "In plain words: the strategy made money, and beat simply holding.";
+  if (s >= 0) return "In plain words: the strategy made money — but less than simply holding would have made.";
+  if (s > b) return "In plain words: still a loss — but a smaller one than simply holding. Here, the strategy's job was defence, and it did it.";
+  return "In plain words: the strategy lost money and lost more than simply holding. On this tape, it failed.";
+}
+function currentMint(){ return $("#mint").value.trim() || state.mint; }
+function shareURL(){
+  const q = new URLSearchParams();
+  q.set("mint", currentMint()); q.set("tf", state.tf); q.set("strat", state.strat);
+  Object.entries(state.params).forEach(([k, v]) => q.set("p_" + k, v));
+  q.set("fee", $("#fee").value); q.set("slip", $("#slip").value); q.set("cap", $("#cap").value);
+  return location.pathname + "?" + q.toString();
+}
+function restoreFromURL(){
+  const q = new URLSearchParams(location.search);
+  if (!q.has("mint") && !q.has("strat") && !q.has("tf")) return;
+  const mint = q.get("mint");
+  if (mint && /^[1-9A-HJ-NP-Za-km-z]{32,48}$/.test(mint)){
+    const btn = [...document.querySelectorAll("#tokens .tok")].find(b => b.dataset.mint === mint);
+    if (btn){ document.querySelectorAll("#tokens .tok").forEach(x => x.classList.remove("on")); btn.classList.add("on"); state.mint = mint; state.sym = btn.dataset.sym; }
+    else { document.querySelectorAll("#tokens .tok").forEach(x => x.classList.remove("on")); state.mint = mint; state.sym = ""; $("#mint").value = mint; }
+  }
+  const tf = q.get("tf");
+  if (tf === "day" || tf === "hour4"){ state.tf = tf; document.querySelectorAll("#tfseg button").forEach(b => b.classList.toggle("on", b.dataset.tf === tf)); }
+  const strat = q.get("strat");
+  if (strat && STRATEGIES[strat]){
+    state.strat = strat;
+    document.querySelectorAll("#strats .strat").forEach(el => el.classList.toggle("on", el.dataset.strat === strat));
+    renderParams();
+    STRATEGIES[strat].params.forEach((p, idx) => {
+      const v = q.get("p_" + p.id); if (v == null) return;
+      const num = parseFloat(v); if (isNaN(num)) return;
+      state.params[p.id] = num;
+      const div = $("#params").children[idx]; if (!div) return;
+      const inp = div.querySelector("input"), out = div.querySelector("output");
+      if (inp) inp.value = num;
+      if (out) out.textContent = num + (p.unit || "");
+    });
+  }
+  [["fee", "#fee", "#feeOut", v => v + "%"], ["slip", "#slip", "#slipOut", v => v + "%"], ["cap", "#cap", "#capOut", v => "$" + Number(v).toLocaleString("en-US")]].forEach(([key, inp, out, f]) => {
+    const v = q.get(key); if (v == null || isNaN(parseFloat(v))) return;
+    $(inp).value = v; $(out).textContent = f(v);
+  });
+}
+
 /* ---------------- UI ---------------- */
 const state = { mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", sym: "BONK", tf: "day", strat: "ema", params: {} };
 function renderParams(){
@@ -694,6 +751,11 @@ async function run(){
     $("#kWinSub").textContent = r.closed ? r.wins + " of " + r.closed + " round trips in profit" : "no completed round trips";
     setK("#kExp", Math.round(r.exposure * 100) + "%", "");
     $("#kExpSub").textContent = "of candles spent in a position";
+    setK("#kPF", r.pf == null ? "—" : r.pf === Infinity ? "∞" : r.pf.toFixed(2), "");
+    $("#kPFSub").textContent = r.pf == null ? "no completed trades to judge" : r.pf === Infinity ? "no losing trades in this window" : "gross profit ÷ gross loss — above 1.0, the wins outweighed the losses";
+    setK("#kAvg", r.avgWin == null ? "—" : "+" + fmtUSD(r.avgWin), r.avgWin == null ? "" : "pos");
+    $("#kAvgSub").textContent = r.avgLoss == null ? (r.closed ? "no losing trades in this window" : "no completed trades") : "average loss −" + fmtUSD(r.avgLoss) + " per losing trade";
+    $("#rVerdict").textContent = verdictWords(r);
     $("#chartSub").textContent = "Starting paper capital " + fmtUSD(cap) + " · hover or drag to inspect any point";
     $("#assump").innerHTML = "<b>Cost assumptions:</b> " + fee.toFixed(2) + "% pool fee + " + slip.toFixed(2) + "% slippage on <b>every</b> buy and sell · signals decided on candle close, filled at next candle open (no look-ahead) · data: CoinGecko GeckoTerminal, " + pool.name + " pool (" + pool.addr.slice(0, 6) + "…" + pool.addr.slice(-4) + ") on Solana.";
     $("#logbody").innerHTML = r.trades.map(tr => {
@@ -704,6 +766,7 @@ async function run(){
     }).join("") || "<tr><td colspan='5'>No trades — the strategy never fired in this window.</td></tr>";
     chartState = { eq: r.eq, bh: r.bh, candles, trades: r.trades, tf: state.tf };
     $("#skel").classList.remove("show"); $("#results").classList.add("show");
+    try{ history.replaceState(null, "", shareURL()); }catch(e){}
     drawChart(null);
     setStatus("Done — " + symbol + ", " + candles.length + " candles.");
     $("#results").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -738,7 +801,14 @@ $("#savekey").addEventListener("click", () => {
   cache.clear(); setStatus(v ? "Key saved — this browser will use the keyed CoinGecko API." : "Key cleared.");
 });
 if (apiKey()) $("#apikey").value = apiKey();
+$("#shareBtn").addEventListener("click", async () => {
+  const url = location.origin + shareURL();
+  try{ await navigator.clipboard.writeText(url); $("#shareBtn").textContent = "Link copied ✓"; }
+  catch(e){ $("#shareBtn").textContent = "Copy failed — copy the address bar"; }
+  setTimeout(() => { $("#shareBtn").textContent = "Copy backtest link"; }, 2200);
+});
 renderParams();
+restoreFromURL();
 bindChart();
 run();
 </script>
