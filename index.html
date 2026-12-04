@@ -302,8 +302,8 @@
 
   <div class="explain">
     <div class="xcard"><h3>What is survivorship bias?</h3><p>Most backtests only use tokens that are still alive and trading today — because dead tokens quietly vanish from datasets. Rules that "worked" on survivors often blew up on the thousands of tokens that went to zero. DeadTape keeps the dead in the dataset: CoinGecko still serves their pool history, so you can watch a strategy die honestly.</p></div>
-    <div class="xcard"><h3>How the numbers are computed</h3><p>Signals are decided on a candle's close and executed at the <b>next</b> candle's open — no look-ahead. Every fill is charged the pool fee plus your slippage assumption, on both sides. Equity is marked to market at every close; drawdown is the worst peak-to-trough fall of that curve. An open position at the end of the data is closed at the final close and flagged in the log.</p></div>
-    <div class="xcard"><h3>What this is not</h3><p>Not financial advice, not a trading bot, and not a promise. Past pool history — especially memecoin history — is a story about risk, not a forecast. DeadTape never connects a wallet and never places a trade. Verify any number yourself in the open-source code.</p></div>
+    <div class="xcard"><h3>How the numbers are computed</h3><p>The strategy makes its decision at the close of each candle, and the trade happens at the open of the <b>next</b> one — so it only ever uses prices it could have seen at the time, never tomorrow's price. Every buy and sell pays the pool fee plus your slippage setting. Your balance is recalculated at every candle close, and drawdown is the biggest drop from a peak to a later low on that curve. If a position is still open when the data ends, it is sold at the final price and marked in the trade log.</p></div>
+    <div class="xcard"><h3>What DeadTape doesn't do</h3><p>DeadTape is not financial advice, and it is not a trading bot. It never connects to your wallet and never places a real trade — everything here is paper trading. Past prices, especially for memecoins, show the risk that already happened; they do not predict what happens next. And every number on this page can be checked in the open-source code.</p></div>
   </div>
 </main>
 
@@ -693,7 +693,7 @@ async function run(){
     setK("#kWin", r.closed ? Math.round(r.wins / r.closed * 100) + "%" : "—", "");
     $("#kWinSub").textContent = r.closed ? r.wins + " of " + r.closed + " round trips in profit" : "no completed round trips";
     setK("#kExp", Math.round(r.exposure * 100) + "%", "");
-    $("#kExpSub").textContent = "of candles holding a position";
+    $("#kExpSub").textContent = "of candles spent in a position";
     $("#chartSub").textContent = "Starting paper capital " + fmtUSD(cap) + " · hover or drag to inspect any point";
     $("#assump").innerHTML = "<b>Cost assumptions:</b> " + fee.toFixed(2) + "% pool fee + " + slip.toFixed(2) + "% slippage on <b>every</b> buy and sell · signals decided on candle close, filled at next candle open (no look-ahead) · data: CoinGecko GeckoTerminal, " + pool.name + " pool (" + pool.addr.slice(0, 6) + "…" + pool.addr.slice(-4) + ") on Solana.";
     $("#logbody").innerHTML = r.trades.map(tr => {
