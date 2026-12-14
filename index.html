@@ -358,7 +358,7 @@ async function gtGet(path){
       cache.set(url, { at: Date.now(), data });
       return data;
     }catch(err){
-      if (err.code === 404) throw err;
+      if (err.code === 404 || err.code === 401 || err.code === 403) throw err;
       lastErr = err;
       if (attempt < waits.length) await new Promise(r => setTimeout(r, waits[attempt]));
     }
@@ -390,7 +390,9 @@ async function fetchOHLCV(pool, tf){
   for (let page = 0; page < maxPages; page++){
     let path = "/networks/solana/pools/" + pool.addr + "/ohlcv/" + seg + "&limit=1000";
     if (before) path += "&before_timestamp=" + Math.floor(before);
-    const d = await gtGet(path);
+    let d;
+    try { d = await gtGet(path); }
+    catch (e) { if (page > 0 && byTs.size) break; throw e; }
     const list = (d.data && d.data.attributes && d.data.attributes.ohlcv_list) || [];
     if (!list.length) break;
     let oldest = Infinity;
